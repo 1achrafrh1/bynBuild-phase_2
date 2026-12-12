@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.27.4'
+          cache: true
+
+      - name: Generate Android platform
+        run: |
+          mkdir -p /tmp/bak
+          cp pubspec.yaml /tmp/bak/pubspec.yaml
+          cp -r lib /tmp/bak/lib
+          flutter create --platforms=android --project-name party_games --org com.partygames.app .
+          cp /tmp/bak/pubspec.yaml pubspec.yaml
+          rm -rf lib && cp -r /tmp/bak/lib lib
+          rm -rf test analysis_options.yaml
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application|' $M
+          sed -i 's|android:label="[^"]*"|android:label="Party Games" android:usesCleartextTraffic="true"|' $M
+          grep -n "permission\|Cleartext" $M
+          cp -r icon_res/. android/app/src/main/res/
+          if [ -f android/app/build.gradle.kts ]; then
+            printf '\ntasks.configureEach { if (name.contains("AarMetadata")) enabled = false }\n' >> android/app/build.gradle.kts
+          else
+            printf '\ntasks.configureEach { t -> if (t.name.contains("AarMetadata")) t.enabled = false }\n' >> android/app/build.gradle
+          fi
+
+      - run: flutter pub get
+
+      - run: flutter build apk --release --no-tree-shake-icons
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
